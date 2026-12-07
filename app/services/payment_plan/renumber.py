@@ -18,6 +18,12 @@ SQL_SHIFT_TO_TEMP = (
     "WHERE contract_id = :contract_id AND deleted_at IS NULL"
 )
 
+# 事务级 advisory lock：同一合同的合并/拆分/重编号在库侧串行；
+# 不同合同哈希到不同 key，互不阻塞；锁随事务提交/回滚自动释放，无需手动 unlock。
+SQL_LOCK_CONTRACT = (
+    "SELECT pg_advisory_xact_lock(hashtext(CAST(:contract_id AS text)))"
+)
+
 # 第二段：按 (due_date, id) 的窗口序号写最终 1..n，一条语句覆盖全部行。
 SQL_ASSIGN_FINAL = (
     "UPDATE crm_payment_plan AS plan "
@@ -47,12 +53,16 @@ def renumber_installments(
 ) -> list[tuple[uuid.UUID, int]]:
     """按工单算法把该合同全部未删除期次重编号为 1..n。
 
+    进入两段更新前先取事务级 advisory lock，同一合同的并发合并/拆分/重编号
+    在数据库侧串行执行，不同合同互不阻塞；锁随事务结束自动释放。
+    部分唯一索引仍是最后一道保证：任何绕过本函数、未取锁的改号仍会被索引拦下。
     第一步把现有号整体 +1000 写成临时值，第二步用 row_number() 写最终值。
     两条语句都在调用方的事务里执行：临时号只在本事务内存在，提交前外部不可见；
     任一步失败或进程崩溃，事务整体回滚，库内仍是调用前的原号。
     软删除期次不参与两段更新，也不占用最终编号。
     """
     params = {"contract_id": contract_id}
+    session.execute(text(SQL_LOCK_CONTRACT), params)
     session.execute(text(SQL_SHIFT_TO_TEMP), params)
     session.execute(text(SQL_ASSIGN_FINAL), params)
     session.flush()

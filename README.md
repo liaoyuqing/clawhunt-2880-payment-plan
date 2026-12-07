@@ -28,14 +28,14 @@ app/
     rules.py                      合并 / 拆分 / 编号的纯规则（不连库）
     merger.py                     合并：校验、流水改挂、软删除、重编号
     splitter.py                   拆分：校验、拆行、重编号
-    renumber.py                   +1000 两段式重编号 + 不变量断言
+    renumber.py                   advisory lock + +1000 两段式重编号 + 不变量断言
     status.py                     回款状态派生（本地实现）
     errors.py                     领域错误 -> {code, detail, context}
   crm/permissions.py              权限依赖桩（对接 S2-IAM）
   crm/record_change.py            变更记录桩（对接 S2-CRM-010）
   models/crm.py                   合同 / 期次 / 到账流水
 alembic/versions/                 建表、可延迟排他约束、索引
-tests/                            32 个用例，真实 PostgreSQL 跑迁移
+tests/                            33 个用例，真实 PostgreSQL 跑迁移
 scripts/run_ac_evidence.py        逐条 AC 调用接口并生成 HTML 证据
 scripts/verify-ac-offline.py      不连库的确定性自测（AC1–AC4）
 scripts/pg-test.ps1               一条命令起库 + 迁移 + pytest
@@ -221,15 +221,23 @@ Content-Type: application/json
 「同合同未删除期次号唯一」，而部分唯一索引又不支持延迟校验。实现按工单算法分两段，
 都在调用方 `with session.begin()` 的同一个事务里：
 
-1. `UPDATE crm_payment_plan SET installment_no = installment_no + 1000 WHERE contract_id = :contract_id
+1. 先取事务级 advisory lock：`SELECT pg_advisory_xact_lock(hashtext(CAST(:contract_id AS text)))`。
+   同一合同的合并 / 拆分 / 重编号在数据库侧串行，不同合同哈希到不同 key、互不阻塞；锁随事务
+   提交或回滚自动释放，不需要手动 unlock；
+2. `UPDATE crm_payment_plan SET installment_no = installment_no + 1000 WHERE contract_id = :contract_id
    AND deleted_at IS NULL`，把全部未删除期次写成临时号；
-2. 单条 `UPDATE ... FROM (SELECT id, row_number() OVER (ORDER BY due_date, id) ...)` 写最终 1..n；
-3. `expire_all` 后重读号集合，断言恰为 `1..n`，否则抛 `RenumberInvariantError` 让整个事务回滚。
+3. 单条 `UPDATE ... FROM (SELECT id, row_number() OVER (ORDER BY due_date, id) ...)` 写最终 1..n；
+4. `expire_all` 后重读号集合，断言恰为 `1..n`，否则抛 `RenumberInvariantError` 让整个事务回滚。
 
 临时号 1000+ 只在事务内存在，提交前外部会话不可见；任一步失败或进程崩溃，事务整体回滚，
 库内仍是原号，不会留下半套编号。提交后只可能是完整的 1..n。软删除期次不参与两段更新，
 也不占用最终编号。回归用例覆盖两条路径：事务内重编号后故意抛错，回滚后原号不变且最大号
 < 1000；正常提交后用新 session 断言号集合恰为 `1..n` 且无 1000+ 残留。
+
+为什么加了串行锁仍保留 +1000 两段式：这是工单指定的算法，且部分唯一索引不支持延迟校验。
+advisory lock 只负责让同一合同的写操作排队，解决并发窗口；+1000 负责让单事务内的逐行改号
+不撞索引。两者职责不同，不能互相替代；部分唯一索引仍是最后一道保证，任何绕过本函数、
+未取锁的改号路径仍会被它拦下。
 
 ## 外部依赖桩与对接点
 
@@ -254,7 +262,11 @@ python scripts/verify-ac-offline.py
 `apply_merge_state` / `decide_split` / `numbered_order`，覆盖 AC1 四类异常、AC2 合并判定与状态写回、
 AC3 拆分合计与准入、AC4 已开票 / 已核销拒绝。逐条打印 PASS/FAIL，末尾输出
 `SUMMARY: N passed, M failed`，全过退出码 0，任一失败退出码 1。
-实测：`SUMMARY: 21 passed, 0 failed`，退出码 0。
+
+重编号部分用内存 `FakeConn`（不导入数据库引擎）识别生产常量里的 `pg_advisory_xact_lock`、
+`+ 1000` 与 `row_number()` 三条 SQL，在行列表上做等价变换，离线复算合并 3 期→2 期、拆分
+1 期→2 期、脏号 4/5/6→1/2/3、事务内抛错后快照恢复仍是 4/5/6，并断言锁语句是执行序列的第一条。
+实测：`SUMMARY: 30 passed, 0 failed`，退出码 0。
 
 ### 路径 B：PostgreSQL 16 集成测试
 
@@ -276,7 +288,7 @@ python -m pytest -q
 ```
 
 每个用例在空库中创建 `t_crmpay_*` 临时 schema，跑真实 Alembic 迁移，结束后 `DROP SCHEMA ... CASCADE`，
-用例之间互不干扰，可重复执行。实测：`32 passed, 1 warning in 8.77s`。覆盖：
+用例之间互不干扰，可重复执行。实测：`33 passed, 33 warnings in 6.72s`。覆盖：
 
 - 四类异常各一份样例的识别结果与 `installment_ids` 口径；软删除期次不参与检查；
 - 合并第 2、3 期：号连续、金额合计不变、流水改挂、被合并行软删除、默认 / 显式到期日；
@@ -284,6 +296,8 @@ python -m pytest -q
 - 90000 分拆成 30000 + 50000 返回 422（`diff_fen = -10000`），拆成 30000 + 60000 成功；拆分准入、部分数量；
 - 60 期合同重编号与幂等、软删除期次不占号、重复号被约束拦下；
 - 重编号在事务内抛错回滚后仍是原号；正常提交后恰为 1..n，两条路径都不留 1000+ 临时号；
+- 两个 session 并发重编号同一合同：第二个事务在 `pg_stat_activity` 中等待 Lock，第一个提交后
+  才继续，最终号恰为 1..n、无重复、无 1000+ 残留；
 - 变更记录动作与状态派生；迁移产物：部分唯一索引定义、三表统一列、`alembic_version` 版本号。
 
 静态检查（实测均退出码 0）：
@@ -307,7 +321,7 @@ python scripts/run_ac_evidence.py
 
 ## 已知边界
 
-- 合并 / 拆分对同一合同加行级锁（`SELECT ... FOR UPDATE`），并发第二次合并会看到已软删除的期次并返回 409；
-  不做跨合同批量操作。
+- 合并 / 拆分对同一合同加行级锁（`SELECT ... FOR UPDATE`），重编号另加事务级 advisory lock，
+  同一合同的合并 / 拆分 / 重编号串行；并发第二次合并会看到已软删除的期次并返回 409；不做跨合同批量操作。
 - 合同 `payment_status` 不在本单范围，未随期次重算；期次级状态由 `derive_payment_status` 刷新。
 - 检查接口只读，不做修复；修复走合并 / 拆分。

@@ -35,6 +35,11 @@ from app.services.payment_plan.rules import (  # noqa: E402
     numbered_order,
     numbers_are_dense,
 )
+from app.services.payment_plan.renumber import (  # noqa: E402
+    SQL_ASSIGN_FINAL,
+    SQL_LOCK_CONTRACT,
+    SQL_SHIFT_TO_TEMP,
+)
 
 NOW = datetime(2026, 3, 1, 9, 0, tzinfo=UTC)
 CONTRACT_FEN = 3_000_000
@@ -269,11 +274,116 @@ def case_ac4() -> None:
         )
 
 
+class FakeResult:
+    def __init__(self, rows: list[tuple] | None = None) -> None:
+        self._rows = rows or []
+
+    def all(self) -> list[tuple]:
+        return self._rows
+
+
+class FakeConn:
+    """只认识重编号三条 SQL 的内存连接，在 rows 上做等价变换，不碰数据库引擎。"""
+
+    def __init__(self, rows: list[dict]) -> None:
+        self.rows = rows
+        self.sql: list[str] = []
+
+    def execute(self, sql: str, params: dict | None = None) -> FakeResult:
+        params = params or {}
+        self.sql.append(sql)
+        if "pg_advisory_xact_lock" in sql:
+            return FakeResult()
+        if "+ 1000" in sql:
+            contract_id = params["contract_id"]
+            for row in self.rows:
+                if row["contract_id"] == contract_id and row["deleted_at"] is None:
+                    row["installment_no"] += 1000
+            return FakeResult()
+        if "row_number()" in sql:
+            contract_id = params["contract_id"]
+            live = [
+                row
+                for row in self.rows
+                if row["contract_id"] == contract_id and row["deleted_at"] is None
+            ]
+            live.sort(key=lambda row: (row["due_date"], str(row["id"])))
+            for number, row in enumerate(live, start=1):
+                row["installment_no"] = number
+            return FakeResult()
+        raise AssertionError(f"fake 连接不认识的 SQL：{sql}")
+
+
+def fake_renumber(conn: FakeConn, contract_id: uuid.UUID) -> list[int]:
+    """按生产常量执行锁 + 两段更新，读回未删除期次号。"""
+    conn.execute(SQL_LOCK_CONTRACT, {"contract_id": str(contract_id)})
+    conn.execute(SQL_SHIFT_TO_TEMP, {"contract_id": contract_id})
+    conn.execute(SQL_ASSIGN_FINAL, {"contract_id": contract_id})
+    return sorted(
+        row["installment_no"]
+        for row in conn.rows
+        if row["contract_id"] == contract_id and row["deleted_at"] is None
+    )
+
+
+def _row(contract_id: uuid.UUID, number: int, month: int) -> dict:
+    return {
+        "contract_id": contract_id,
+        "id": uuid.uuid4(),
+        "installment_no": number,
+        "due_date": date(2026, month, 5),
+        "deleted_at": None,
+    }
+
+
+def case_renumber_offline() -> None:
+    print("重编号 +1000 两段式（内存 fake 连接，可离线复算库内状态变化）")
+    dirty_id = uuid.uuid4()
+    dirty_rows = [_row(dirty_id, 4, 3), _row(dirty_id, 5, 1), _row(dirty_id, 6, 2)]
+    dirty = FakeConn(dirty_rows)
+    expect(fake_renumber(dirty, dirty_id) == [1, 2, 3], "脏号 4/5/6 按到期日重排为 1/2/3")
+    expect(max(row["installment_no"] for row in dirty_rows) < 1000, "落位后无 1000+ 残留")
+    expect(
+        dirty.sql[0] == SQL_LOCK_CONTRACT and "pg_advisory_xact_lock" in dirty.sql[0],
+        "锁语句是第一条执行语句",
+    )
+    expect(any("+ 1000" in sql for sql in dirty.sql), "执行了 +1000 临时号段")
+    expect(any("row_number()" in sql for sql in dirty.sql), "执行了 row_number() 最终号段")
+
+    merge_id = uuid.uuid4()
+    merge_rows = [_row(merge_id, 1, 1), _row(merge_id, 2, 2), _row(merge_id, 3, 3)]
+    merge_rows[2]["deleted_at"] = NOW
+    merged = FakeConn(merge_rows)
+    expect(fake_renumber(merged, merge_id) == [1, 2], "合并 3 期→2 期后重编号为 1..2")
+
+    split_id = uuid.uuid4()
+    split_rows = [_row(split_id, 1, 1)]
+    split_rows.append(_row(split_id, 2, 2))
+    split = FakeConn(split_rows)
+    expect(fake_renumber(split, split_id) == [1, 2], "拆分 1 期→2 期后重编号为 1..2")
+
+    rollback_id = uuid.uuid4()
+    rollback_rows = [_row(rollback_id, 4, 3), _row(rollback_id, 5, 1), _row(rollback_id, 6, 2)]
+    snapshot = [dict(row) for row in rollback_rows]
+    rollback = FakeConn(rollback_rows)
+    try:
+        fake_renumber(rollback, rollback_id)
+        raise RuntimeError("模拟提交前崩溃")
+    except RuntimeError:
+        rollback_rows[:] = snapshot
+    expect(
+        sorted(row["installment_no"] for row in rollback_rows) == [4, 5, 6],
+        "事务内抛错后快照恢复，仍是原号 4/5/6",
+    )
+    expect(max(row["installment_no"] for row in rollback_rows) < 1000, "回滚后无 1000+ 临时号")
+
+
 def main() -> int:
     case_ac1()
     case_ac2()
     case_ac3()
     case_ac4()
+    case_renumber_offline()
     print()
     print(f"SUMMARY: {len(PASSED)} passed, {len(FAILED)} failed")
     if FAILED:
