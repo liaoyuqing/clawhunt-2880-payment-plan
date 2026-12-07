@@ -14,7 +14,6 @@ from sqlalchemy import (
     Index,
     String,
     Uuid,
-    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -63,13 +62,6 @@ class CrmPaymentPlan(OrgScopedMixin, Base):
         CheckConstraint("amount_paid_fen >= 0", name="ck_crm_payment_plan_paid_non_negative"),
         CheckConstraint(
             "amount_paid_fen <= amount_due_fen", name="ck_crm_payment_plan_paid_not_above_due"
-        ),
-        Index(
-            "uq_crm_payment_plan_contract_no",
-            "contract_id",
-            "installment_no",
-            unique=True,
-            postgresql_where=text("deleted_at IS NULL"),
         ),
         Index("ix_crm_payment_plan_contract_due", "contract_id", "due_date"),
         Index("ix_crm_payment_plan_org_site", "org_id", "site_id"),

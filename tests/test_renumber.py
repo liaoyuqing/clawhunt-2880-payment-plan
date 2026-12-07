@@ -1,4 +1,4 @@
-"""重编号工具：60 期合同、幂等、软删除期次与部分唯一索引。"""
+"""重编号工具：60 期乱序合同、幂等、软删除期次、唯一约束与回滚原子性。"""
 
 from __future__ import annotations
 
@@ -62,3 +62,37 @@ def test_partial_unique_index_blocks_duplicate_live_number(db):
         with pytest.raises(IntegrityError):
             make_plan(session, contract, installment_no=1, due_date=date(2026, 2, 5), amount_due_fen=1_000_000)
         session.rollback()
+
+
+def test_renumber_is_atomic_and_rolls_back_without_temporary_numbers(db):
+    """事务内重编号后故意失败：回滚应回到原号，绝不出现 +1000 的中间号。"""
+    session = db.factory()
+    contract_id = None
+    original: dict[str, int] = {}
+    try:
+        contract = make_contract(session, amount_fen=3_000_000)
+        contract_id = contract.id
+        make_plan(session, contract, installment_no=4, due_date=date(2026, 3, 5), amount_due_fen=1_000_000)
+        make_plan(session, contract, installment_no=5, due_date=date(2026, 1, 5), amount_due_fen=1_000_000)
+        make_plan(session, contract, installment_no=6, due_date=date(2026, 2, 5), amount_due_fen=1_000_000)
+        session.commit()
+
+        original = current_numbers(session, contract_id)
+        assert sorted(original.values()) == [4, 5, 6]
+
+        assignments = renumber_installments(session, contract_id)
+        assert [number for _plan_id, number in assignments] == [1, 2, 3]
+        inside = current_numbers(session, contract_id)
+        assert sorted(inside.values()) == [1, 2, 3]
+        assert max(inside.values()) <= 3
+
+        raise RuntimeError("模拟提交前崩溃")
+    except RuntimeError:
+        session.rollback()
+    finally:
+        session.close()
+
+    with db.session() as fresh:
+        after = current_numbers(fresh, contract_id)
+        assert after == original, "回滚后应保持原期次号"
+        assert max(after.values()) < 1000, "不应残留临时号"

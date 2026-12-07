@@ -4,9 +4,9 @@ AC1 | duplicate 识别 | issues 恰好 ['duplicate'] 且 installment_ids 数量 
 AC1 | gap 识别 | issues 恰好 ['gap'] 且 installment_ids 数量 2 | HTTP 200，issues=['gap']，ids=2 | docs/evidence/ac1-check.html
 AC1 | sum_mismatch 识别 | issues 恰好 ['sum_mismatch'] 且 installment_ids 数量 3 | HTTP 200，issues=['sum_mismatch']，ids=3 | docs/evidence/ac1-check.html
 AC1 | order 识别 | issues 恰好 ['order'] 且 installment_ids 数量 2 | HTTP 200，issues=['order']，ids=2 | docs/evidence/ac1-check.html
-AC2 | 合并后重编号 / 金额合计 / 流水改挂 | 期次号 [1, 2]；应收合计 3000000；流水 plan_id 全部指向保留期次 | HTTP 200，numbers=[1, 2]，应收=3000000，流水 plan_id=['a5376cc5-eaeb-4265-ac97-d839dcca1155'] | docs/evidence/ac2-merge.html
+AC2 | 合并后重编号 / 金额合计 / 流水改挂 | 期次号 [1, 2]；应收合计 3000000；流水 plan_id 全部指向保留期次 | HTTP 200，numbers=[1, 2]，应收=3000000，流水 plan_id=['ca3dbc3b-c79f-4904-8e32-b931d1211cf8'] | docs/evidence/ac2-merge.html
 AC3 | 拆分金额合计校验 | 30000+50000 -> 422 CRM_SPLIT_SUM_MISMATCH diff_fen=-10000；30000+60000 -> 200 | 先 HTTP 422 CRM_SPLIT_SUM_MISMATCH，后 HTTP 200，金额合计 90000 | docs/evidence/ac3-split.html
 AC4 | applied 期次合并 | 409 CRM_MERGE_INVOICED | HTTP 409 CRM_MERGE_INVOICED | docs/evidence/ac4-invoiced.html
 AC4 | invoiced 期次合并 | 409 CRM_MERGE_INVOICED | HTTP 409 CRM_MERGE_INVOICED | docs/evidence/ac4-invoiced.html
 
-生成时间：2026-12-07T12:43:44+00:00
+生成时间：2026-12-07T13:33:56+00:00

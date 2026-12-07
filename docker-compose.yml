@@ -1,0 +1,16 @@
+# 仅用于本机测试：trust 认证，仅监听 127.0.0.1，不承载任何真实数据。
+services:
+  db:
+    image: postgres:16
+    container_name: crmpay-test-pg
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_DB: crmpay_test
+    ports:
+      - "127.0.0.1:15543:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d crmpay_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

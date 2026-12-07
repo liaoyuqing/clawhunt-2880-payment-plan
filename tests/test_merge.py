@@ -184,7 +184,7 @@ def test_merge_rolls_back_on_receipt_mismatch(client, db):
         headers=auth_headers(),
         json={"contract_id": str(contract_id), "installment_ids": [str(ids[1]), str(ids[2])], "confirm": True},
     )
-    assert response.status_code == 500
+    assert response.status_code == 409
     body = response.json()
     assert body["code"] == "CRM_RECEIPT_MISMATCH"
     assert body["context"]["amount_paid_fen"] == 200_000

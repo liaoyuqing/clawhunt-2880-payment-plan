@@ -1,0 +1,28 @@
+AC1 check 四类异常（纯检测函数）
+  PASS duplicate：同日同额两期被识别，installment_ids 为 2 期
+  PASS gap：缺第 3 期时只报 gap，并带前后相邻期次
+  PASS sum_mismatch：合计 2,700,000 对合同 3,000,000，diff_fen=-300000
+  PASS order：第 2 期到期日晚于第 3 期，只报 1 条 order
+  PASS 干净合同四类均为空
+AC2 合并规则（判定 + 状态写回 + 流水改挂）
+  PASS 金额：应收 2,000,000、实收 500,000、流水 500,000
+  PASS 默认到期日取所选期次最早者 2026-02-15
+  PASS 落库：保留期次获得合计数与最早到期日
+  PASS 软删：被合并期次写 merged_into_id 并置 deleted_at
+  PASS 重编号：剩余两期按到期日得到 1..2
+  PASS 非连续期次（1、3） -> 422 CRM_MERGE_NOT_CONTIGUOUS
+  PASS 已申请开票的期次不可合并 -> 409 CRM_MERGE_INVOICED
+  PASS 流水合计与实收不一致 -> 409 CRM_RECEIPT_MISMATCH
+AC3 拆分规则（合计、准入、拆行、重编号）
+  PASS 30000+50000 不足 90000 -> 422 CRM_SPLIT_SUM_MISMATCH
+  PASS 30000+60000 合计保持 90000
+  PASS 第一部分复用原期次 id，其余新建
+  PASS 有实收的期次不可拆分 -> 409 CRM_SPLIT_NOT_ALLOWED
+  PASS 已开票的期次不可拆分 -> 409 CRM_SPLIT_NOT_ALLOWED
+  PASS 拆后按期次到期日重编号为 1..3
+AC4 已开票/已核销拒绝合并
+  PASS applied 状态返回 409 -> 409 CRM_MERGE_INVOICED
+  PASS invoiced 状态返回 409 -> 409 CRM_MERGE_INVOICED
+
+SUMMARY: 21 passed, 0 failed
+PASS: AC1-AC4 离线规则全部通过

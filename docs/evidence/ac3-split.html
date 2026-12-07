@@ -4,7 +4,7 @@
 <div class="meta">同一期次先失败后成功的两次真实请求</div>
 <section>
 <h2>30000 + 50000（合计 80000，少于原应收 90000）<span class="badge err">HTTP 422</span></h2>
-<pre>POST /api/crm/payment-plans/8fd41b7a-bf5a-421b-adf0-e33463a75e92/split
+<pre>POST /api/crm/payment-plans/1981ed18-ddb4-4877-8a82-dbcc2fd0e871/split
 {
   &quot;parts&quot;: [
     {
@@ -33,7 +33,7 @@
 </section>
 <section>
 <h2>30000 + 60000（合计等于原应收 90000）<span class="badge ok">HTTP 200</span></h2>
-<pre>POST /api/crm/payment-plans/8fd41b7a-bf5a-421b-adf0-e33463a75e92/split
+<pre>POST /api/crm/payment-plans/1981ed18-ddb4-4877-8a82-dbcc2fd0e871/split
 {
   &quot;parts&quot;: [
     {
@@ -48,16 +48,16 @@
   &quot;confirm&quot;: true
 }</pre>
 <pre>{
-  &quot;contract_id&quot;: &quot;84666a26-3c4e-4ee7-8b6f-15b8bfe6ccdb&quot;,
-  &quot;source_plan_id&quot;: &quot;8fd41b7a-bf5a-421b-adf0-e33463a75e92&quot;,
+  &quot;contract_id&quot;: &quot;21d1d3c4-43ee-4f4c-8076-a0493fc3861b&quot;,
+  &quot;source_plan_id&quot;: &quot;1981ed18-ddb4-4877-8a82-dbcc2fd0e871&quot;,
   &quot;plan_ids&quot;: [
-    &quot;8fd41b7a-bf5a-421b-adf0-e33463a75e92&quot;,
-    &quot;31b9d32a-8b04-4699-8174-3f2d90339f71&quot;
+    &quot;1981ed18-ddb4-4877-8a82-dbcc2fd0e871&quot;,
+    &quot;c1c86708-74db-4052-9261-cb9a9de673fd&quot;
   ],
   &quot;amount_due_fen&quot;: 90000,
   &quot;installments&quot;: [
     {
-      &quot;id&quot;: &quot;8fd41b7a-bf5a-421b-adf0-e33463a75e92&quot;,
+      &quot;id&quot;: &quot;1981ed18-ddb4-4877-8a82-dbcc2fd0e871&quot;,
       &quot;installment_no&quot;: 1,
       &quot;due_date&quot;: &quot;2026-06-05&quot;,
       &quot;amount_due_fen&quot;: 30000,
@@ -67,7 +67,7 @@
       &quot;merged_into_id&quot;: null
     },
     {
-      &quot;id&quot;: &quot;31b9d32a-8b04-4699-8174-3f2d90339f71&quot;,
+      &quot;id&quot;: &quot;c1c86708-74db-4052-9261-cb9a9de673fd&quot;,
       &quot;installment_no&quot;: 2,
       &quot;due_date&quot;: &quot;2026-07-05&quot;,
       &quot;amount_due_fen&quot;: 60000,

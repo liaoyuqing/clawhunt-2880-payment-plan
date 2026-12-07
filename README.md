@@ -3,6 +3,9 @@
 会员空间平台 CRM 模块的回款期次工具集：异常检查、期次合并、期次拆分，以及合并 / 拆分后的全合同重编号。
 接口实现基于 FastAPI + SQLAlchemy 2 + Alembic + PostgreSQL 16，金额一律以分（整数）存储。
 
+判定逻辑集中在纯函数层 `app/services/payment_plan/rules.py`，服务层只负责加锁、落 SQL 与事务边界；
+因此同一套规则有两条验证路径：不开数据库的离线断言，和跑真实 PostgreSQL 16 的集成测试。
+
 ## 交付内容
 
 | 能力 | 入口 |
@@ -12,7 +15,7 @@
 | 期次拆分 | `POST /api/crm/payment-plans/{plan_id}/split` |
 | 重编号工具 | `app/services/payment_plan/renumber.py` |
 
-业务代码在 `app/`，迁移在 `alembic/`，测试在 `tests/`，取证脚本在 `scripts/`，
+业务代码在 `app/`，迁移在 `alembic/`，测试在 `tests/`，脚本在 `scripts/`，
 取证产物在 `docs/checks/` 与 `docs/evidence/`。
 
 ## 目录结构
@@ -22,23 +25,27 @@ app/
   api/crm_payment_plans.py        三个 HTTP 接口
   services/payment_plan/
     checker.py                    四类异常规则
+    rules.py                      合并 / 拆分 / 编号的纯规则（不连库）
     merger.py                     合并：校验、流水改挂、软删除、重编号
     splitter.py                   拆分：校验、拆行、重编号
-    renumber.py                   两段式重编号 + 不变量断言
+    renumber.py                   单条窗口 UPDATE 重编号 + 不变量断言
     status.py                     回款状态派生（本地实现）
     errors.py                     领域错误 -> {code, detail, context}
   crm/permissions.py              权限依赖桩（对接 S2-IAM）
   crm/record_change.py            变更记录桩（对接 S2-CRM-010）
   models/crm.py                   合同 / 期次 / 到账流水
-alembic/versions/                 建表、约束、部分唯一索引
-tests/                            30 个用例，真实 PostgreSQL 跑迁移
+alembic/versions/                 建表、可延迟排他约束、索引
+tests/                            31 个用例，真实 PostgreSQL 跑迁移
 scripts/run_ac_evidence.py        逐条 AC 调用接口并生成 HTML 证据
+scripts/verify-ac-offline.py      不连库的确定性自测（AC1–AC4）
+scripts/pg-test.ps1               一条命令起库 + 迁移 + pytest
+docker-compose.yml                本地 postgres:16 测试库
 ```
 
 ## 运行环境与依赖
 
 - Python 3.11+（实测 3.11.9）
-- PostgreSQL 16（实测 16.16，含 pgvector 0.8.7；本单未使用向量列）
+- PostgreSQL 16（实测 16.16；也可用仓库内 `docker-compose.yml` 的官方镜像）
 - 依赖版本固化在 `requirements.txt`：fastapi 0.115.6、uvicorn 0.34.0、SQLAlchemy 2.0.36、
   alembic 1.14.0、psycopg 3.2.3、pydantic 2.10.4、pytest 8.4.2、httpx 0.28.1；
   静态检查工具在 `requirements-dev.txt`：ruff 0.17.6、mypy 1.11.2。
@@ -57,10 +64,14 @@ python -m pip install -r requirements-dev.txt    # 追加 ruff / mypy 静态检�
 
 | 变量 | 必填 | 说明 |
 | --- | --- | --- |
-| `DATABASE_URL` | 是 | 运行期 PostgreSQL 16 连接串，psycopg 驱动，字段为用户、口令、主机、端口、库名 |
+| `DATABASE_URL` | 是 | 运行期 PostgreSQL 16 连接串，psycopg 3 驱动 |
 | `DB_SCHEMA` | 否 | 迁移与运行落到的 schema；不填走连接的默认 schema |
 | `DB_URL` | 否 | Alembic 迁移专用连接串，优先于 `alembic.ini` 中的空值 |
 | `CRMPAY_TEST_DATABASE_URL` | 测试时必填 | 测试用空库连接串，每个用例在其中建临时 schema |
+
+SQLAlchemy 连接串必须写成 **psycopg 3** 方言 `postgresql+psycopg://`。
+只写 `postgresql://` 时 SQLAlchemy 会去找 psycopg2，环境里没装就会在 import 阶段报
+`ModuleNotFoundError: psycopg2`。
 
 ## 迁移
 
@@ -71,10 +82,15 @@ python -m alembic upgrade head
 迁移创建 `crm_contract`、`crm_payment_plan`、`crm_payment_receipt` 三张表，统一带
 `id / org_id / site_id / created_at / created_by / updated_at / deleted_at` 列，并建立：
 
-- `uq_crm_payment_plan_contract_no`：`(contract_id, installment_no)` 的部分唯一索引，
-  只约束 `deleted_at IS NULL` 的行，被合并期次软删除后不再占用期次号；
+- `uq_crm_payment_plan_contract_no`：`EXCLUDE USING btree (contract_id WITH =, installment_no WITH =)
+  WHERE (deleted_at IS NULL) DEFERRABLE INITIALLY IMMEDIATE`。它同时表达「同一合同内未删除期次号唯一」
+  与「约束可延迟到事务末尾」，后者是原子重编号的前提；
 - `ck_crm_payment_plan_paid_not_above_due`：实收不得超过应收；
 - `ix_crm_payment_plan_contract_due`：按合同的到期日索引，供检查与重编号扫描。
+
+> 为什么不是部分唯一索引：PostgreSQL 的 `CREATE UNIQUE INDEX ... WHERE ...` 不支持 `DEFERRABLE`，
+> 而 `UNIQUE` 约束无法只约束未删除行。btree 等值排他约束（`EXCLUDE`）是唯一能同时满足
+> 「部分行」「可延迟」两个条件的原语；等价语义由迁移测试逐项断言。
 
 ## 启动
 
@@ -170,7 +186,8 @@ Content-Type: application/json
 ```
 
 原期次保留 id 作为第一部分（到期日与金额取 `parts[0]`），其余部分新建期次，随后重编号。
-响应含 `source_plan_id`、`plan_ids`（原期次在前）与重编号后的 `installments`。
+响应含 `source_plan_id`、`plan_ids`（原期次在前）、`amount_due_fen`（原期次拆分前的应收合计）
+与重编号后的 `installments`。
 
 ## 校验顺序与错误码
 
@@ -189,23 +206,29 @@ Content-Type: application/json
 | 409 | `CRM_MERGE_INVOICED` | 所选任一期次 `invoice_status` 为 `applied` / `invoiced` |
 | 409 | `CRM_MERGE_PLAN_ALREADY_MERGED` | 所选期次已被合并（已软删除或 `merged_into_id` 非空） |
 | 409 | `CRM_SPLIT_NOT_ALLOWED` | 实收不为 0 或已开票 |
+| 409 | `CRM_RECEIPT_MISMATCH` | 期次实收合计与到账流水合计不一致，整个事务回滚 |
 | 422 | `CRM_MERGE_UNCONFIRMED` / `CRM_SPLIT_UNCONFIRMED` | 未传 `confirm=true` |
 | 422 | `CRM_MERGE_TOO_FEW` / `CRM_MERGE_DUPLICATE_INPUT` | 少于两期 / 入参重复 |
 | 422 | `CRM_MERGE_NOT_CONTIGUOUS` | 期次号不连续 |
 | 422 | `CRM_MERGE_FOREIGN_PLAN` | 期次不属于该合同 |
 | 422 | `CRM_SPLIT_PART_COUNT` / `CRM_SPLIT_INVALID_AMOUNT` | 部分数量越界 / 金额非正 |
 | 422 | `CRM_SPLIT_SUM_MISMATCH` | 各部分合计不等于原应收，`context` 给 `expected_fen` / `actual_fen` / `diff_fen` |
-| 500 | `CRM_RECEIPT_MISMATCH` | 期次实收合计与到账流水合计不一致，整个事务回滚 |
 
 错误响应统一为 `{"code": ..., "detail": ..., "context": {...}}`，`context` 始终存在。
 
-## 重编号为什么是两段式
+## 重编号：一条窗口 UPDATE，事务内原子落位
 
-`(contract_id, installment_no)` 是带 `deleted_at IS NULL` 条件的部分唯一索引，PostgreSQL 无法把它声明为
-`DEFERRABLE`，因此同一事务内直接逐行改号会在中间状态撞唯一约束。`renumber_installments` 先对该合同
-全部未删除期次执行 `installment_no = installment_no + 1000` 写临时号，再按 `(due_date, id)` 升序逐行写 1..n；
-两步之间索引上不存在重复值。写完后 `expire_all` 重新读到号集合，断言其等于 `1..n`，否则抛
-`RenumberInvariantError` 让调用方回滚。软删除期次不参与重编号，也不占用最终编号。
+合并与拆分会在同一事务里改动多期到期日，因此重编号不能逐行改号：任何中间状态都可能撞上
+「同合同未删除期次号唯一」。实现分三步，都在调用方的事务内：
+
+1. `SET CONSTRAINTS "uq_crm_payment_plan_contract_no" DEFERRED`，把唯一性检查推迟到提交前；
+2. 单条 `UPDATE crm_payment_plan ... FROM (SELECT id, row_number() OVER (ORDER BY due_date, id) ...)`
+   一次性把全部未删除期次写成 1..n，不产生 1001、1002 之类的临时号；
+3. `SET CONSTRAINTS ... IMMEDIATE` 立即校验，随后 `expire_all` 重读号集合，断言其为 `1..n`，
+   否则抛 `RenumberInvariantError` 让整个事务回滚。
+
+由此不存在「已提交的中间态」：要么事务提交后是全套新号，要么回滚后是原号。软删除期次不参与
+重编号，也不占用最终编号。相应回归用例在事务内故意抛错，断言回滚后原号不变且最大号 < 1000。
 
 ## 外部依赖桩与对接点
 
@@ -218,42 +241,68 @@ Content-Type: application/json
 3. `app/services/payment_plan/status.py`：回款状态派生本地实现。S2-CRM-041 合入后替换为统一派生逻辑，
    保持函数签名 `derive_payment_status(session, plan_ids) -> dict[str, str]`。
 
-## 测试
+## 测试：两条路径
 
-测试要求一个空的 PostgreSQL 16 库；每个用例在其中创建 `t_crmpay_*` 临时 schema，跑真实 Alembic 迁移，
-结束后 `DROP SCHEMA ... CASCADE`，用例之间互不干扰，可重复执行。
+### 路径 A：离线确定性自测（不连数据库）
 
 ```bash
-export CRMPAY_TEST_DATABASE_URL=<测试库连接串>
+python scripts/verify-ac-offline.py
+```
+
+直接构造领域对象，调用 `checker.py` 的四个检测函数与 `rules.py` 的 `decide_merge` /
+`apply_merge_state` / `decide_split` / `numbered_order`，覆盖 AC1 四类异常、AC2 合并判定与状态写回、
+AC3 拆分合计与准入、AC4 已开票 / 已核销拒绝。逐条打印 PASS/FAIL，末尾输出
+`SUMMARY: N passed, M failed`，全过退出码 0，任一失败退出码 1。
+实测：`SUMMARY: 21 passed, 0 failed`，退出码 0。
+
+### 路径 B：PostgreSQL 16 集成测试
+
+一条命令（Docker Desktop 已启动）：
+
+```powershell
+pwsh -File scripts/pg-test.ps1
+```
+
+脚本执行 `docker compose up -d db`（`postgres:16`，只监听 `127.0.0.1:15543`）、等待 `pg_isready`、
+按 `postgresql+psycopg://postgres@127.0.0.1:15543/crmpay_test` 设置 `CRMPAY_TEST_DATABASE_URL`
+（本地测试库用 trust 认证，连接串与仓库中都不含口令）、跑 `alembic upgrade head` 再跑 `pytest`。
+也可以连自有实例：
+
+```bash
+export CRMPAY_TEST_DATABASE_URL=postgresql+psycopg://<user>:<password>@127.0.0.1:5432/<db>
+python -m alembic upgrade head
 python -m pytest -q
 ```
 
-实测：`30 passed, 1 warning in 99.39s`。覆盖：
+每个用例在空库中创建 `t_crmpay_*` 临时 schema，跑真实 Alembic 迁移，结束后 `DROP SCHEMA ... CASCADE`，
+用例之间互不干扰，可重复执行。实测：`31 passed, 1 warning in 130.44s`。覆盖：
 
 - 四类异常各一份样例的识别结果与 `installment_ids` 口径；软删除期次不参与检查；
 - 合并第 2、3 期：号连续、金额合计不变、流水改挂、被合并行软删除、默认 / 显式到期日；
-- 已开票（`applied` 与 `invoiced`）合并 409 且数据不变；未确认、非连续、重复合并、流水不一致回滚；
+- 已开票（`applied` 与 `invoiced`）合并 409 且数据不变；未确认、非连续、重复合并、流水不一致 409 回滚；
 - 90000 分拆成 30000 + 50000 返回 422（`diff_fen = -10000`），拆成 30000 + 60000 成功；拆分准入、部分数量；
-- 60 期合同重编号与幂等、软删除期次不占号、部分唯一索引拦重复号、变更记录动作与状态派生；
-- 迁移产物：部分唯一索引定义、三表统一列、`alembic_version` 版本号。
+- 60 期合同重编号与幂等、软删除期次不占号、重复号被约束拦下；
+- 重编号在事务内抛错回滚后仍是原号，绝不出现 > 1000 的临时号；
+- 变更记录动作与状态派生；迁移产物：可延迟排他约束定义、三表统一列、`alembic_version` 版本号。
 
 静态检查（实测均退出码 0）：
 
 ```bash
 python -m ruff check app tests     # All checks passed
-python -m mypy app                 # Success: no issues found in 22 source files
+python -m mypy app                 # Success: no issues found in 23 source files
 ```
 
 ## 取证
 
 ```bash
-export CRMPAY_TEST_DATABASE_URL=<测试库连接串>
+export CRMPAY_TEST_DATABASE_URL=postgresql+psycopg://<user>:<password>@127.0.0.1:5432/<db>
 python scripts/run_ac_evidence.py
 ```
 
 脚本在真实 PostgreSQL 上建独立 schema、跑迁移、造虚构数据，经 ASGI 调用三个接口，输出
 `docs/checks/ac-states.log`（固定字段：AC、状态项、期望值、实测值、证据文件）与
-`docs/evidence/ac1-check.html` … `ac4-invoiced.html`；对应的 PNG 截图与之一并提交。
+`docs/evidence/ac1-check.html` … `ac4-invoiced.html`；PNG 截图与之一并提交。
+所有 `docs/checks/*.log` 均为 UTF-8（无 BOM），在 GitHub 上可直接阅读。
 
 ## 已知边界
 

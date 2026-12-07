@@ -3,18 +3,18 @@
 <h1>AC1 四类回款期次异常检查</h1>
 <div class="meta">虚构合同样例，GET check 接口真实响应</div>
 <section>
-<h2>duplicate · 合同 9c37b40a-1ce9-4423-8398-7dd462935f87<span class="badge ok">HTTP 200</span></h2>
-<pre>GET /api/crm/contracts/9c37b40a-1ce9-4423-8398-7dd462935f87/payment-plans/check</pre>
+<h2>duplicate · 合同 02e34dc1-5782-4546-84fe-e4ef8ec9ddd3<span class="badge ok">HTTP 200</span></h2>
+<pre>GET /api/crm/contracts/02e34dc1-5782-4546-84fe-e4ef8ec9ddd3/payment-plans/check</pre>
 <pre>{
-  &quot;contract_id&quot;: &quot;9c37b40a-1ce9-4423-8398-7dd462935f87&quot;,
+  &quot;contract_id&quot;: &quot;02e34dc1-5782-4546-84fe-e4ef8ec9ddd3&quot;,
   &quot;contract_amount_fen&quot;: 3000000,
   &quot;plan_total_fen&quot;: 3000000,
   &quot;issues&quot;: [
     {
       &quot;type&quot;: &quot;duplicate&quot;,
       &quot;installment_ids&quot;: [
-        &quot;fb70e72b-436a-4484-b65d-7855027fdc03&quot;,
-        &quot;84492837-7539-4e16-89ea-3aa89f5f49ad&quot;
+        &quot;c3edcb12-8e8a-48bb-abb2-063d13c76889&quot;,
+        &quot;27710cbf-0008-495a-9d02-9c5122f8db10&quot;
       ],
       &quot;detail&quot;: &quot;到期日 2026-02-05 与应收金额 1000000 分完全相同：第 2 期、第 3 期，共 2 期&quot;,
       &quot;diff_fen&quot;: null
@@ -28,18 +28,18 @@
 </ul>
 </section>
 <section>
-<h2>gap · 合同 8a5e6588-c1c1-4345-ba66-0754300b14e9<span class="badge ok">HTTP 200</span></h2>
-<pre>GET /api/crm/contracts/8a5e6588-c1c1-4345-ba66-0754300b14e9/payment-plans/check</pre>
+<h2>gap · 合同 7b771e49-2463-4b66-bfa5-7b537726360a<span class="badge ok">HTTP 200</span></h2>
+<pre>GET /api/crm/contracts/7b771e49-2463-4b66-bfa5-7b537726360a/payment-plans/check</pre>
 <pre>{
-  &quot;contract_id&quot;: &quot;8a5e6588-c1c1-4345-ba66-0754300b14e9&quot;,
+  &quot;contract_id&quot;: &quot;7b771e49-2463-4b66-bfa5-7b537726360a&quot;,
   &quot;contract_amount_fen&quot;: 3000000,
   &quot;plan_total_fen&quot;: 3000000,
   &quot;issues&quot;: [
     {
       &quot;type&quot;: &quot;gap&quot;,
       &quot;installment_ids&quot;: [
-        &quot;1a761b30-0d8c-4e24-868c-8fce70b139cd&quot;,
-        &quot;fe17f16b-3a7f-4faf-a729-cb05102e99a4&quot;
+        &quot;c5a82b15-7eee-4552-8ffc-7031d32307ef&quot;,
+        &quot;bf83f8e7-dbcd-40ad-ab55-0ed0d801b33f&quot;
       ],
       &quot;detail&quot;: &quot;期次号不连续：缺少第 3 期，前一期为第 2 期、后一期为第 4 期&quot;,
       &quot;diff_fen&quot;: null
@@ -53,19 +53,19 @@
 </ul>
 </section>
 <section>
-<h2>sum_mismatch · 合同 7c5d899f-5a0b-4876-aa48-a577ab5dc639<span class="badge ok">HTTP 200</span></h2>
-<pre>GET /api/crm/contracts/7c5d899f-5a0b-4876-aa48-a577ab5dc639/payment-plans/check</pre>
+<h2>sum_mismatch · 合同 dd584114-7c84-4766-ac1d-3f7ceff5577c<span class="badge ok">HTTP 200</span></h2>
+<pre>GET /api/crm/contracts/dd584114-7c84-4766-ac1d-3f7ceff5577c/payment-plans/check</pre>
 <pre>{
-  &quot;contract_id&quot;: &quot;7c5d899f-5a0b-4876-aa48-a577ab5dc639&quot;,
+  &quot;contract_id&quot;: &quot;dd584114-7c84-4766-ac1d-3f7ceff5577c&quot;,
   &quot;contract_amount_fen&quot;: 3000000,
   &quot;plan_total_fen&quot;: 2700000,
   &quot;issues&quot;: [
     {
       &quot;type&quot;: &quot;sum_mismatch&quot;,
       &quot;installment_ids&quot;: [
-        &quot;1812b934-b45e-4010-ab48-be74a5506d56&quot;,
-        &quot;82ed07a1-8d44-4889-bec0-1ea0bda55832&quot;,
-        &quot;2c458d05-f395-48aa-91ea-83a839c7129e&quot;
+        &quot;9d18915a-2f68-41c3-8690-e7203da1510a&quot;,
+        &quot;d2c7eb8e-5c1c-4727-90a4-cb1ced2882b7&quot;,
+        &quot;ddbc62c5-8765-4ed1-bae9-20d498b45af1&quot;
       ],
       &quot;detail&quot;: &quot;期次应收合计 2700000 分与合同金额 3000000 分不相等，差额 -300000 分&quot;,
       &quot;diff_fen&quot;: -300000
@@ -79,18 +79,18 @@
 </ul>
 </section>
 <section>
-<h2>order · 合同 9a8e6224-08d9-444d-ab99-cf127a3067ce<span class="badge ok">HTTP 200</span></h2>
-<pre>GET /api/crm/contracts/9a8e6224-08d9-444d-ab99-cf127a3067ce/payment-plans/check</pre>
+<h2>order · 合同 44e932bf-aab3-45e7-9a05-964865b13282<span class="badge ok">HTTP 200</span></h2>
+<pre>GET /api/crm/contracts/44e932bf-aab3-45e7-9a05-964865b13282/payment-plans/check</pre>
 <pre>{
-  &quot;contract_id&quot;: &quot;9a8e6224-08d9-444d-ab99-cf127a3067ce&quot;,
+  &quot;contract_id&quot;: &quot;44e932bf-aab3-45e7-9a05-964865b13282&quot;,
   &quot;contract_amount_fen&quot;: 3000000,
   &quot;plan_total_fen&quot;: 3000000,
   &quot;issues&quot;: [
     {
       &quot;type&quot;: &quot;order&quot;,
       &quot;installment_ids&quot;: [
-        &quot;c64f68e7-51bd-4d9b-a37e-2b65cb4791ca&quot;,
-        &quot;a3fba4c7-eb37-4bd8-b9de-0b3826dbd35f&quot;
+        &quot;cb904812-6219-4b78-a01f-fc06db1ef0ad&quot;,
+        &quot;9b5cd0ec-b368-4df5-9b3b-04a62349dd01&quot;
       ],
       &quot;detail&quot;: &quot;到期日未随期次号递增：第 1 期 2026-03-10 晚于第 2 期 2026-01-10&quot;,
       &quot;diff_fen&quot;: null

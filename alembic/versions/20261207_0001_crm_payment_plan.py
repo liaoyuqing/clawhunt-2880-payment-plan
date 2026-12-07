@@ -64,12 +64,12 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["merged_into_id"], ["crm_payment_plan.id"]),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index(
-        "uq_crm_payment_plan_contract_no",
-        "crm_payment_plan",
-        ["contract_id", "installment_no"],
-        unique=True,
-        postgresql_where=sa.text("deleted_at IS NULL"),
+    # PostgreSQL 的唯一索引不能 DEFERRABLE，部分唯一约束也无法用 UNIQUE 约束表达；
+    # 这里用 btree 等值排他约束达到同样的「未删除期次号唯一」语义，并允许事务内延迟检查。
+    op.execute(
+        "ALTER TABLE crm_payment_plan ADD CONSTRAINT uq_crm_payment_plan_contract_no "
+        "EXCLUDE USING btree (contract_id WITH =, installment_no WITH =) "
+        "WHERE (deleted_at IS NULL) DEFERRABLE INITIALLY IMMEDIATE"
     )
     op.create_index(
         "ix_crm_payment_plan_contract_due",
@@ -106,7 +106,7 @@ def downgrade() -> None:
     op.drop_table("crm_payment_receipt")
     op.drop_index("ix_crm_payment_plan_org_site", table_name="crm_payment_plan")
     op.drop_index("ix_crm_payment_plan_contract_due", table_name="crm_payment_plan")
-    op.drop_index("uq_crm_payment_plan_contract_no", table_name="crm_payment_plan")
+    op.execute("ALTER TABLE crm_payment_plan DROP CONSTRAINT uq_crm_payment_plan_contract_no")
     op.drop_table("crm_payment_plan")
     op.drop_index("ix_crm_contract_org_no", table_name="crm_contract")
     op.drop_table("crm_contract")
