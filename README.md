@@ -296,7 +296,7 @@ python -m pytest -q
 ```
 
 每个用例在空库中创建 `t_crmpay_*` 临时 schema，跑真实 Alembic 迁移，结束后 `DROP SCHEMA ... CASCADE`，
-用例之间互不干扰，可重复执行。实测：`34 passed, 34 warnings in 6.54s`。覆盖：
+用例之间互不干扰，可重复执行。实测：`34 passed, 34 warnings in 6.50s`。覆盖：
 
 - 四类异常各一份样例的识别结果与 `installment_ids` 口径；软删除期次不参与检查；
 - 合并第 2、3 期：号连续、金额合计不变、流水改挂、被合并行软删除、默认 / 显式到期日；
