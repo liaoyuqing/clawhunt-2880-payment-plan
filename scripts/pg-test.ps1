@@ -1,4 +1,4 @@
-# 一条命令起测试库并跑完整集成测试（Windows / PowerShell）。
+﻿# 一条命令起测试库并跑完整集成测试（Windows / PowerShell）。
 # 用法：pwsh -File scripts/pg-test.ps1
 # 前置：Docker Desktop 已启动、已安装 psycopg 3（requirements.txt）与 pytest。
 # docker-compose.yml 的测试库只监听 127.0.0.1 且用 trust 认证，因此连接串无需口令，
@@ -30,6 +30,8 @@ try {
     # 必须用 psycopg 3 方言 postgresql+psycopg://；写成 postgresql:// 时 SQLAlchemy 会去找 psycopg2。
     $env:CRMPAY_TEST_DATABASE_URL = "postgresql+psycopg://${User}@127.0.0.1:${Port}/${Database}"
     $env:DATABASE_URL = $env:CRMPAY_TEST_DATABASE_URL
+    # alembic/env.py 只读 DB_URL 或 alembic.ini 的 sqlalchemy.url，两者都为空，必须一并导出。
+    $env:DB_URL = $env:CRMPAY_TEST_DATABASE_URL
 
     Write-Host "[3/4] alembic upgrade head ..."
     python -m alembic upgrade head

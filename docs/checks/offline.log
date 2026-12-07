@@ -29,10 +29,12 @@ AC4 已开票/已核销拒绝合并
   PASS 锁语句是第一条执行语句
   PASS 执行了 +1000 临时号段
   PASS 执行了 row_number() 最终号段
+  PASS 跨越 1000 的号 1005/1/1006/2 按到期日重排为 1..4
+  PASS 两段移位按 HIGH(> 1000) -> LOW(<= 1000) 顺序执行
   PASS 合并 3 期→2 期后重编号为 1..2
   PASS 拆分 1 期→2 期后重编号为 1..2
   PASS 事务内抛错后快照恢复，仍是原号 4/5/6
   PASS 回滚后无 1000+ 临时号
 
-SUMMARY: 30 passed, 0 failed
+SUMMARY: 32 passed, 0 failed
 PASS: AC1-AC4 离线规则全部通过

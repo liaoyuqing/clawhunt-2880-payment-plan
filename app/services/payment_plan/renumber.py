@@ -11,11 +11,20 @@ from sqlalchemy.orm import Session
 from app.models import CrmPaymentPlan
 from app.services.payment_plan.rules import numbers_are_dense
 
-# 第一段：未删除期次整体加 1000，只产生事务内临时号。
-SQL_SHIFT_TO_TEMP = (
+# 第一段（先执行）：号 > 1000 的期次先整体 +1000，把 1001..2000 这段腾空。
+SQL_SHIFT_TEMP_HIGH = (
     "UPDATE crm_payment_plan "
     "SET installment_no = installment_no + 1000 "
-    "WHERE contract_id = :contract_id AND deleted_at IS NULL"
+    "WHERE contract_id = :contract_id AND deleted_at IS NULL "
+    "AND installment_no > 1000"
+)
+
+# 第一段（后执行）：号 <= 1000 的期次再整体 +1000，落进刚腾空的 1001..2000。
+SQL_SHIFT_TEMP_LOW = (
+    "UPDATE crm_payment_plan "
+    "SET installment_no = installment_no + 1000 "
+    "WHERE contract_id = :contract_id AND deleted_at IS NULL "
+    "AND installment_no <= 1000"
 )
 
 # 事务级 advisory lock：同一合同的合并/拆分/重编号在库侧串行；
@@ -62,14 +71,18 @@ def renumber_installments(
     进入两段更新前先取事务级 advisory lock，同一合同的并发合并/拆分/重编号
     在数据库侧串行执行，不同合同互不阻塞；锁随事务结束自动释放。
     部分唯一索引仍是最后一道保证：任何绕过本函数、未取锁的改号仍会被索引拦下。
-    第一步把现有号整体 +1000 写成临时值，第二步用 row_number() 写最终值。
-    两条语句都在调用方的事务里执行：临时号只在本事务内存在，提交前外部不可见；
+    第一步把现有号整体 +1000 写成临时值：先移 > 1000 的高位，再移 <= 1000 的低位；
+    第二步用 row_number() 写最终值。
+    这些语句都在调用方的事务里执行：临时号只在本事务内存在，提交前外部不可见；
     任一步失败或进程崩溃，事务整体回滚，库内仍是调用前的原号。
     软删除期次不参与两段更新，也不占用最终编号。
     """
     params = {"contract_id": contract_id}
     lock_contract(session, contract_id)
-    session.execute(text(SQL_SHIFT_TO_TEMP), params)
+    # 先 HIGH 后 LOW：低位 +1000 的目标是 1001..2000，这一步执行时该区间已被
+    # 高位整体 +1000 清空，所以低位只会写进空号段，不会撞上尚未移位的现有号。
+    session.execute(text(SQL_SHIFT_TEMP_HIGH), params)
+    session.execute(text(SQL_SHIFT_TEMP_LOW), params)
     session.execute(text(SQL_ASSIGN_FINAL), params)
     session.flush()
     session.expire_all()

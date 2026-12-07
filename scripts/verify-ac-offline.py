@@ -30,7 +30,8 @@ from app.services.payment_plan.errors import PaymentPlanError
 from app.services.payment_plan.renumber import (
     SQL_ASSIGN_FINAL,
     SQL_LOCK_CONTRACT,
-    SQL_SHIFT_TO_TEMP,
+    SQL_SHIFT_TEMP_HIGH,
+    SQL_SHIFT_TEMP_LOW,
 )
 from app.services.payment_plan.rules import (
     SplitPart,
@@ -283,7 +284,7 @@ class FakeResult:
 
 
 class FakeConn:
-    """只认识重编号三条 SQL 的内存连接，在 rows 上做等价变换，不碰数据库引擎。"""
+    """只认识重编号四条 SQL 的内存连接，在 rows 上做等价变换，不碰数据库引擎。"""
 
     def __init__(self, rows: list[dict]) -> None:
         self.rows = rows
@@ -296,9 +297,16 @@ class FakeConn:
             return FakeResult()
         if "+ 1000" in sql:
             contract_id = params["contract_id"]
+            if "> 1000" in sql:
+                is_high = True
+            elif "<= 1000" in sql:
+                is_high = False
+            else:
+                raise AssertionError(f"移位语句缺少号段条件：{sql}")
             for row in self.rows:
                 if row["contract_id"] == contract_id and row["deleted_at"] is None:
-                    row["installment_no"] += 1000
+                    if (row["installment_no"] > 1000) == is_high:
+                        row["installment_no"] += 1000
             return FakeResult()
         if "row_number()" in sql:
             contract_id = params["contract_id"]
@@ -315,9 +323,10 @@ class FakeConn:
 
 
 def fake_renumber(conn: FakeConn, contract_id: uuid.UUID) -> list[int]:
-    """按生产常量执行锁 + 两段更新，读回未删除期次号。"""
+    """按生产常量执行 锁 -> HIGH -> LOW -> 最终号，读回未删除期次号。"""
     conn.execute(SQL_LOCK_CONTRACT, {"contract_id": str(contract_id)})
-    conn.execute(SQL_SHIFT_TO_TEMP, {"contract_id": contract_id})
+    conn.execute(SQL_SHIFT_TEMP_HIGH, {"contract_id": contract_id})
+    conn.execute(SQL_SHIFT_TEMP_LOW, {"contract_id": contract_id})
     conn.execute(SQL_ASSIGN_FINAL, {"contract_id": contract_id})
     return sorted(
         row["installment_no"]
@@ -349,6 +358,24 @@ def case_renumber_offline() -> None:
     )
     expect(any("+ 1000" in sql for sql in dirty.sql), "执行了 +1000 临时号段")
     expect(any("row_number()" in sql for sql in dirty.sql), "执行了 row_number() 最终号段")
+
+    straddle_id = uuid.uuid4()
+    straddle_rows = [
+        _row(straddle_id, 1005, 1),
+        _row(straddle_id, 1, 2),
+        _row(straddle_id, 1006, 3),
+        _row(straddle_id, 2, 4),
+    ]
+    straddle = FakeConn(straddle_rows)
+    expect(
+        fake_renumber(straddle, straddle_id) == [1, 2, 3, 4],
+        "跨越 1000 的号 1005/1/1006/2 按到期日重排为 1..4",
+    )
+    shift_sql = [sql for sql in straddle.sql if "+ 1000" in sql]
+    expect(
+        len(shift_sql) == 2 and "> 1000" in shift_sql[0] and "<= 1000" in shift_sql[1],
+        "两段移位按 HIGH(> 1000) -> LOW(<= 1000) 顺序执行",
+    )
 
     merge_id = uuid.uuid4()
     merge_rows = [_row(merge_id, 1, 1), _row(merge_id, 2, 2), _row(merge_id, 3, 3)]

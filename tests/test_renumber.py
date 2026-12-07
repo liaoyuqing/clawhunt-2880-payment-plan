@@ -56,6 +56,35 @@ def test_renumber_leaves_soft_deleted_installment_untouched(db):
         assert session.get(CrmPaymentPlan, removed.id).installment_no == 2
 
 
+def test_renumber_handles_numbers_straddling_1000_without_unique_violation(db):
+    """合同同时有 1/2 与 1005/1006：先移高位再移低位，+1000 过程中不撞部分唯一索引。"""
+    with db.session() as session:
+        contract = make_contract(session, amount_fen=4_000_000)
+        plan_1005 = make_plan(
+            session, contract, installment_no=1005, due_date=date(2026, 1, 5), amount_due_fen=1_000_000
+        )
+        plan_1 = make_plan(
+            session, contract, installment_no=1, due_date=date(2026, 2, 5), amount_due_fen=1_000_000
+        )
+        plan_1006 = make_plan(
+            session, contract, installment_no=1006, due_date=date(2026, 3, 5), amount_due_fen=1_000_000
+        )
+        plan_2 = make_plan(
+            session, contract, installment_no=2, due_date=date(2026, 4, 5), amount_due_fen=1_000_000
+        )
+
+        # 跨越 1000 的号位：HIGH 先腾空 1001..2000，LOW 再落进去，全程不应抛 IntegrityError。
+        assignments = renumber_installments(session, contract.id)
+
+        assert [number for _plan_id, number in assignments] == [1, 2, 3, 4]
+        assert current_numbers(session, contract.id) == {
+            str(plan_1005.id): 1,
+            str(plan_1.id): 2,
+            str(plan_1006.id): 3,
+            str(plan_2.id): 4,
+        }
+
+
 def test_partial_unique_index_blocks_duplicate_live_number(db):
     with db.session() as session:
         contract = make_contract(session, amount_fen=2_000_000)
