@@ -19,7 +19,8 @@ SQL_SHIFT_TO_TEMP = (
 )
 
 # 事务级 advisory lock：同一合同的合并/拆分/重编号在库侧串行；
-# 不同合同哈希到不同 key，互不阻塞；锁随事务提交/回滚自动释放，无需手动 unlock。
+# 不同合同哈希到不同 key（偶尔碰撞只会让无关合同串行，不影响正确性），互不阻塞；
+# 锁随事务提交/回滚自动释放，无需手动 unlock。
 SQL_LOCK_CONTRACT = (
     "SELECT pg_advisory_xact_lock(hashtext(CAST(:contract_id AS text)))"
 )
@@ -39,6 +40,11 @@ SQL_ASSIGN_FINAL = (
 
 class RenumberInvariantError(RuntimeError):
     """重编号后号集合不是 1..n，属实现或数据异常，调用方应回滚事务。"""
+
+
+def lock_contract(session: Session, contract_id: uuid.UUID) -> None:
+    """取合同级事务锁；合并/拆分应在任何行锁之前调用，保证统一的加锁顺序。"""
+    session.execute(text(SQL_LOCK_CONTRACT), {"contract_id": contract_id})
 
 
 def _live_where(contract_id: uuid.UUID) -> tuple:
@@ -62,7 +68,7 @@ def renumber_installments(
     软删除期次不参与两段更新，也不占用最终编号。
     """
     params = {"contract_id": contract_id}
-    session.execute(text(SQL_LOCK_CONTRACT), params)
+    lock_contract(session, contract_id)
     session.execute(text(SQL_SHIFT_TO_TEMP), params)
     session.execute(text(SQL_ASSIGN_FINAL), params)
     session.flush()

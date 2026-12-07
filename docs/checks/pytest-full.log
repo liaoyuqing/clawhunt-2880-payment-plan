@@ -11,4 +11,4 @@ tests/test_split.py: 6 warnings
     util.warn_deprecated(
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-33 passed, 33 warnings in 6.72s
+33 passed, 33 warnings in 6.01s

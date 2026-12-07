@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.crm.record_change import record_change
 from app.models import CrmContract, CrmPaymentPlan, CrmPaymentReceipt, utcnow
 from app.services.payment_plan.errors import PaymentPlanError
-from app.services.payment_plan.renumber import renumber_installments
+from app.services.payment_plan.renumber import lock_contract, renumber_installments
 from app.services.payment_plan.rules import (
     apply_merge_state,
     decide_merge,
@@ -54,6 +54,7 @@ def merge_installments(
             404, "CRM_CONTRACT_NOT_FOUND", f"合同 {contract_id} 不存在或已删除"
         )
 
+    lock_contract(session, contract_id)
     plans = list(
         session.scalars(
             select(CrmPaymentPlan)

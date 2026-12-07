@@ -96,7 +96,8 @@ def test_concurrent_renumber_serializes_by_contract(db):
         first.commit()
         assert done.wait(10), "第一个事务提交后，第二个仍未完成"
         assert not errors, errors
-        assert state["done_at"] > commit_at
+        # Windows 的 monotonic 粒度可能让两次读数相同；串行性已由「提交前 done 未置位」证明。
+        assert state["done_at"] >= commit_at
 
         thread.join(5)
         assert not thread.is_alive()

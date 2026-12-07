@@ -6,24 +6,24 @@
 <h2>合并第 2、3 期<span class="badge ok">HTTP 200</span></h2>
 <pre>POST /api/crm/payment-plans/merge
 {
-  &quot;contract_id&quot;: &quot;090c0fd4-22c6-4b17-bc07-3704ed2b60fc&quot;,
+  &quot;contract_id&quot;: &quot;84c18d57-dc29-4570-b1f3-c22a6e24ce77&quot;,
   &quot;installment_ids&quot;: [
-    &quot;cfbef787-c23d-46e2-875a-469893ab2d05&quot;,
-    &quot;ef52c362-7baf-4e8d-bd22-bcf2c645cf53&quot;
+    &quot;b0d82de5-f0a6-4ad9-bc69-d6011e75625c&quot;,
+    &quot;12094acf-963d-436b-beff-4c55b9ef5318&quot;
   ],
   &quot;confirm&quot;: true
 }</pre>
 <pre>{
-  &quot;contract_id&quot;: &quot;090c0fd4-22c6-4b17-bc07-3704ed2b60fc&quot;,
-  &quot;retained_plan_id&quot;: &quot;cfbef787-c23d-46e2-875a-469893ab2d05&quot;,
+  &quot;contract_id&quot;: &quot;84c18d57-dc29-4570-b1f3-c22a6e24ce77&quot;,
+  &quot;retained_plan_id&quot;: &quot;b0d82de5-f0a6-4ad9-bc69-d6011e75625c&quot;,
   &quot;merged_plan_ids&quot;: [
-    &quot;ef52c362-7baf-4e8d-bd22-bcf2c645cf53&quot;
+    &quot;12094acf-963d-436b-beff-4c55b9ef5318&quot;
   ],
   &quot;amount_due_fen&quot;: 2000000,
   &quot;amount_paid_fen&quot;: 500000,
   &quot;installments&quot;: [
     {
-      &quot;id&quot;: &quot;65d8d989-c79d-4e5e-9070-26fdb266b52f&quot;,
+      &quot;id&quot;: &quot;cd067adf-c7ff-4aca-ae43-f1a487b9e2a1&quot;,
       &quot;installment_no&quot;: 1,
       &quot;due_date&quot;: &quot;2026-01-05&quot;,
       &quot;amount_due_fen&quot;: 1000000,
@@ -33,7 +33,7 @@
       &quot;merged_into_id&quot;: null
     },
     {
-      &quot;id&quot;: &quot;cfbef787-c23d-46e2-875a-469893ab2d05&quot;,
+      &quot;id&quot;: &quot;b0d82de5-f0a6-4ad9-bc69-d6011e75625c&quot;,
       &quot;installment_no&quot;: 2,
       &quot;due_date&quot;: &quot;2026-02-05&quot;,
       &quot;amount_due_fen&quot;: 2000000,
@@ -47,8 +47,8 @@
 <ul>
 <li>重编号后 installment_no = [1, 2]（预期 [1, 2]）</li>
 <li>应收合计 = 3000000（预期 3000000），实收合计 = 500000（预期 500000）</li>
-<li>被合并期次 deleted_at = 2026-12-07 13:55:26.594598+00:00，merged_into_id 指向保留期次 = True</li>
-<li>到账流水 plan_id 集合 = [&#x27;cfbef787-c23d-46e2-875a-469893ab2d05&#x27;]（只应含保留期次 cfbef787-c23d-46e2-875a-469893ab2d05）</li>
+<li>被合并期次 deleted_at = 2026-12-07 15:49:34.142647+00:00，merged_into_id 指向保留期次 = True</li>
+<li>到账流水 plan_id 集合 = [&#x27;b0d82de5-f0a6-4ad9-bc69-d6011e75625c&#x27;]（只应含保留期次 b0d82de5-f0a6-4ad9-bc69-d6011e75625c）</li>
 <li>流水合计 = 500000 分，与保留期次实收 500000 分一致</li>
 </ul>
 </section>

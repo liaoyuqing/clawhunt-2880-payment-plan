@@ -222,8 +222,9 @@ Content-Type: application/json
 都在调用方 `with session.begin()` 的同一个事务里：
 
 1. 先取事务级 advisory lock：`SELECT pg_advisory_xact_lock(hashtext(CAST(:contract_id AS text)))`。
-   同一合同的合并 / 拆分 / 重编号在数据库侧串行，不同合同哈希到不同 key、互不阻塞；锁随事务
-   提交或回滚自动释放，不需要手动 unlock；
+   同一合同的合并 / 拆分 / 重编号在数据库侧串行，不同合同哈希到不同 key（偶发碰撞只会让
+   无关合同串行，不影响正确性）、互不阻塞；锁随事务提交或回滚自动释放，不需要手动 unlock。
+   合并 / 拆分在取行锁之前先取同一把锁，全链路统一为 advisory → 行锁，避免交叉等待；
 2. `UPDATE crm_payment_plan SET installment_no = installment_no + 1000 WHERE contract_id = :contract_id
    AND deleted_at IS NULL`，把全部未删除期次写成临时号；
 3. 单条 `UPDATE ... FROM (SELECT id, row_number() OVER (ORDER BY due_date, id) ...)` 写最终 1..n；
@@ -288,7 +289,7 @@ python -m pytest -q
 ```
 
 每个用例在空库中创建 `t_crmpay_*` 临时 schema，跑真实 Alembic 迁移，结束后 `DROP SCHEMA ... CASCADE`，
-用例之间互不干扰，可重复执行。实测：`33 passed, 33 warnings in 6.72s`。覆盖：
+用例之间互不干扰，可重复执行。实测：`33 passed, 33 warnings in 6.01s`。覆盖：
 
 - 四类异常各一份样例的识别结果与 `installment_ids` 口径；软删除期次不参与检查；
 - 合并第 2、3 期：号连续、金额合计不变、流水改挂、被合并行软删除、默认 / 显式到期日；

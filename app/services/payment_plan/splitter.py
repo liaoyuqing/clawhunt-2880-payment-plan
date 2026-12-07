@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.crm.record_change import record_change
 from app.models import INVOICE_STATUS_NOT_INVOICED, CrmContract, CrmPaymentPlan, utcnow
 from app.services.payment_plan.errors import PaymentPlanError
-from app.services.payment_plan.renumber import renumber_installments
+from app.services.payment_plan.renumber import lock_contract, renumber_installments
 from app.services.payment_plan.rules import SplitPart, decide_split, require_confirm
 from app.services.payment_plan.status import derive_payment_status
 
@@ -36,6 +36,14 @@ def split_installment(
 ) -> SplitOutcome:
     require_confirm(confirm, "CRM_SPLIT_UNCONFIRMED", "拆分必须显式传 confirm=true")
 
+    contract_id = session.scalar(
+        select(CrmPaymentPlan.contract_id).where(CrmPaymentPlan.id == plan_id)
+    )
+    if contract_id is None:
+        raise PaymentPlanError(
+            404, "CRM_PAYMENT_PLAN_NOT_FOUND", f"期次 {plan_id} 不存在或已删除"
+        )
+    lock_contract(session, contract_id)
     plan = session.scalar(
         select(CrmPaymentPlan)
         .where(CrmPaymentPlan.id == plan_id)

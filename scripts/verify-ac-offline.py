@@ -15,30 +15,30 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.models import (  # noqa: E402
+from app.models import (
     INVOICE_STATUS_APPLIED,
     INVOICE_STATUS_INVOICED,
     INVOICE_STATUS_NOT_INVOICED,
 )
-from app.services.payment_plan.checker import (  # noqa: E402
+from app.services.payment_plan.checker import (
     detect_duplicate,
     detect_gap,
     detect_order,
     detect_sum_mismatch,
 )
-from app.services.payment_plan.errors import PaymentPlanError  # noqa: E402
-from app.services.payment_plan.rules import (  # noqa: E402
+from app.services.payment_plan.errors import PaymentPlanError
+from app.services.payment_plan.renumber import (
+    SQL_ASSIGN_FINAL,
+    SQL_LOCK_CONTRACT,
+    SQL_SHIFT_TO_TEMP,
+)
+from app.services.payment_plan.rules import (
     SplitPart,
     apply_merge_state,
     decide_merge,
     decide_split,
     numbered_order,
     numbers_are_dense,
-)
-from app.services.payment_plan.renumber import (  # noqa: E402
-    SQL_ASSIGN_FINAL,
-    SQL_LOCK_CONTRACT,
-    SQL_SHIFT_TO_TEMP,
 )
 
 NOW = datetime(2026, 3, 1, 9, 0, tzinfo=UTC)

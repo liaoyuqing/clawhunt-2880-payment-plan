@@ -13,13 +13,12 @@ import sys
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
@@ -28,6 +27,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import NullPool
 from sqlalchemy.schema import CreateSchema, DropSchema
 
+from alembic import command
 from app.models import CrmPaymentPlan, CrmPaymentReceipt
 from tests.factories import auth_headers, make_contract, make_plan, make_receipt
 
@@ -373,7 +373,7 @@ def main() -> int:
     lines = [header, "-" * 80]
     lines.extend(" | ".join(row) for row in log_rows)
     lines.append("")
-    lines.append(f"生成时间：{datetime.now(timezone.utc).isoformat(timespec='seconds')}")
+    lines.append(f"生成时间：{datetime.now(UTC).isoformat(timespec='seconds')}")
     (CHECKS / "ac-states.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
     print("SUMMARY:", ", ".join(summary))
