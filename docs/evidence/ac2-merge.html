@@ -1,0 +1,55 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<title>AC2 期次合并与重编号</title><style>body{font-family:Segoe UI,Microsoft YaHei,sans-serif;margin:0;padding:24px 32px;background:#f6f7f9;color:#1c2430}h1{font-size:22px;margin:0 0 4px}.meta{color:#5b6676;font-size:13px;margin-bottom:18px}section{background:#fff;border:1px solid #d9dee6;border-radius:8px;padding:16px 18px;margin-bottom:16px}h2{font-size:15px;margin:0 0 10px;color:#243447}.badge{display:inline-block;padding:2px 8px;border-radius:4px;font-size:12px;color:#fff;background:#2f6feb;margin-left:8px;vertical-align:middle}.badge.err{background:#c0392b}.badge.ok{background:#1e8e4f}pre{background:#0f172a;color:#d7e2f1;padding:12px;border-radius:6px;overflow:auto;font-size:12px;line-height:1.45;max-height:340px}ul{margin:8px 0 0 18px;padding:0;font-size:13px;line-height:1.7}code{font-size:12px}td,th{border:1px solid #d9dee6;padding:6px 10px;font-size:13px}table{border-collapse:collapse;width:100%}th{background:#eef2f7;text-align:left}</style></head><body>
+<h1>AC2 期次合并与重编号</h1>
+<div class="meta">合并第 2、3 期后的服务端返回与数据库核对</div>
+<section>
+<h2>合并第 2、3 期<span class="badge ok">HTTP 200</span></h2>
+<pre>POST /api/crm/payment-plans/merge
+{
+  &quot;contract_id&quot;: &quot;166cd661-cf6b-4741-9bfc-6238a4b40054&quot;,
+  &quot;installment_ids&quot;: [
+    &quot;a5376cc5-eaeb-4265-ac97-d839dcca1155&quot;,
+    &quot;6aba051f-458f-45cd-8a6e-b4287118abd3&quot;
+  ],
+  &quot;confirm&quot;: true
+}</pre>
+<pre>{
+  &quot;contract_id&quot;: &quot;166cd661-cf6b-4741-9bfc-6238a4b40054&quot;,
+  &quot;retained_plan_id&quot;: &quot;a5376cc5-eaeb-4265-ac97-d839dcca1155&quot;,
+  &quot;merged_plan_ids&quot;: [
+    &quot;6aba051f-458f-45cd-8a6e-b4287118abd3&quot;
+  ],
+  &quot;amount_due_fen&quot;: 2000000,
+  &quot;amount_paid_fen&quot;: 500000,
+  &quot;installments&quot;: [
+    {
+      &quot;id&quot;: &quot;4134ef67-c69e-40ec-9cf4-6d25c76064f0&quot;,
+      &quot;installment_no&quot;: 1,
+      &quot;due_date&quot;: &quot;2026-01-05&quot;,
+      &quot;amount_due_fen&quot;: 1000000,
+      &quot;amount_paid_fen&quot;: 0,
+      &quot;invoice_status&quot;: &quot;not_invoiced&quot;,
+      &quot;payment_status&quot;: &quot;unpaid&quot;,
+      &quot;merged_into_id&quot;: null
+    },
+    {
+      &quot;id&quot;: &quot;a5376cc5-eaeb-4265-ac97-d839dcca1155&quot;,
+      &quot;installment_no&quot;: 2,
+      &quot;due_date&quot;: &quot;2026-02-05&quot;,
+      &quot;amount_due_fen&quot;: 2000000,
+      &quot;amount_paid_fen&quot;: 500000,
+      &quot;invoice_status&quot;: &quot;not_invoiced&quot;,
+      &quot;payment_status&quot;: &quot;partial&quot;,
+      &quot;merged_into_id&quot;: null
+    }
+  ]
+}</pre>
+<ul>
+<li>重编号后 installment_no = [1, 2]（预期 [1, 2]）</li>
+<li>应收合计 = 3000000（预期 3000000），实收合计 = 500000（预期 500000）</li>
+<li>被合并期次 deleted_at = 2026-12-07 20:43:40.939982+08:00，merged_into_id 指向保留期次 = True</li>
+<li>到账流水 plan_id 集合 = [&#x27;a5376cc5-eaeb-4265-ac97-d839dcca1155&#x27;]（只应含保留期次 a5376cc5-eaeb-4265-ac97-d839dcca1155）</li>
+<li>流水合计 = 500000 分，与保留期次实收 500000 分一致</li>
+</ul>
+</section>
+</body></html>

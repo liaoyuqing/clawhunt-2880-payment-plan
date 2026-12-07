@@ -1,0 +1,85 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<title>AC3 期次拆分金额校验</title><style>body{font-family:Segoe UI,Microsoft YaHei,sans-serif;margin:0;padding:24px 32px;background:#f6f7f9;color:#1c2430}h1{font-size:22px;margin:0 0 4px}.meta{color:#5b6676;font-size:13px;margin-bottom:18px}section{background:#fff;border:1px solid #d9dee6;border-radius:8px;padding:16px 18px;margin-bottom:16px}h2{font-size:15px;margin:0 0 10px;color:#243447}.badge{display:inline-block;padding:2px 8px;border-radius:4px;font-size:12px;color:#fff;background:#2f6feb;margin-left:8px;vertical-align:middle}.badge.err{background:#c0392b}.badge.ok{background:#1e8e4f}pre{background:#0f172a;color:#d7e2f1;padding:12px;border-radius:6px;overflow:auto;font-size:12px;line-height:1.45;max-height:340px}ul{margin:8px 0 0 18px;padding:0;font-size:13px;line-height:1.7}code{font-size:12px}td,th{border:1px solid #d9dee6;padding:6px 10px;font-size:13px}table{border-collapse:collapse;width:100%}th{background:#eef2f7;text-align:left}</style></head><body>
+<h1>AC3 期次拆分金额校验</h1>
+<div class="meta">同一期次先失败后成功的两次真实请求</div>
+<section>
+<h2>30000 + 50000（合计 80000，少于原应收 90000）<span class="badge err">HTTP 422</span></h2>
+<pre>POST /api/crm/payment-plans/8fd41b7a-bf5a-421b-adf0-e33463a75e92/split
+{
+  &quot;parts&quot;: [
+    {
+      &quot;due_date&quot;: &quot;2026-06-05&quot;,
+      &quot;amount_due_fen&quot;: 30000
+    },
+    {
+      &quot;due_date&quot;: &quot;2026-07-05&quot;,
+      &quot;amount_due_fen&quot;: 50000
+    }
+  ],
+  &quot;confirm&quot;: true
+}</pre>
+<pre>{
+  &quot;code&quot;: &quot;CRM_SPLIT_SUM_MISMATCH&quot;,
+  &quot;detail&quot;: &quot;各部分应收之和必须等于原期次应收&quot;,
+  &quot;context&quot;: {
+    &quot;expected_fen&quot;: 90000,
+    &quot;actual_fen&quot;: 80000,
+    &quot;diff_fen&quot;: -10000
+  }
+}</pre>
+<ul>
+<li>错误码 = CRM_SPLIT_SUM_MISMATCH；diff_fen = -10000（预期 -10000）</li>
+</ul>
+</section>
+<section>
+<h2>30000 + 60000（合计等于原应收 90000）<span class="badge ok">HTTP 200</span></h2>
+<pre>POST /api/crm/payment-plans/8fd41b7a-bf5a-421b-adf0-e33463a75e92/split
+{
+  &quot;parts&quot;: [
+    {
+      &quot;due_date&quot;: &quot;2026-06-05&quot;,
+      &quot;amount_due_fen&quot;: 30000
+    },
+    {
+      &quot;due_date&quot;: &quot;2026-07-05&quot;,
+      &quot;amount_due_fen&quot;: 60000
+    }
+  ],
+  &quot;confirm&quot;: true
+}</pre>
+<pre>{
+  &quot;contract_id&quot;: &quot;84666a26-3c4e-4ee7-8b6f-15b8bfe6ccdb&quot;,
+  &quot;source_plan_id&quot;: &quot;8fd41b7a-bf5a-421b-adf0-e33463a75e92&quot;,
+  &quot;plan_ids&quot;: [
+    &quot;8fd41b7a-bf5a-421b-adf0-e33463a75e92&quot;,
+    &quot;31b9d32a-8b04-4699-8174-3f2d90339f71&quot;
+  ],
+  &quot;amount_due_fen&quot;: 90000,
+  &quot;installments&quot;: [
+    {
+      &quot;id&quot;: &quot;8fd41b7a-bf5a-421b-adf0-e33463a75e92&quot;,
+      &quot;installment_no&quot;: 1,
+      &quot;due_date&quot;: &quot;2026-06-05&quot;,
+      &quot;amount_due_fen&quot;: 30000,
+      &quot;amount_paid_fen&quot;: 0,
+      &quot;invoice_status&quot;: &quot;not_invoiced&quot;,
+      &quot;payment_status&quot;: &quot;unpaid&quot;,
+      &quot;merged_into_id&quot;: null
+    },
+    {
+      &quot;id&quot;: &quot;31b9d32a-8b04-4699-8174-3f2d90339f71&quot;,
+      &quot;installment_no&quot;: 2,
+      &quot;due_date&quot;: &quot;2026-07-05&quot;,
+      &quot;amount_due_fen&quot;: 60000,
+      &quot;amount_paid_fen&quot;: 0,
+      &quot;invoice_status&quot;: &quot;not_invoiced&quot;,
+      &quot;payment_status&quot;: &quot;unpaid&quot;,
+      &quot;merged_into_id&quot;: null
+    }
+  ]
+}</pre>
+<ul>
+<li>拆成 2 期，金额 [30000, 60000]，合计 90000 分</li>
+</ul>
+</section>
+</body></html>

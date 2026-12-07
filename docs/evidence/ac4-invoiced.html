@@ -1,0 +1,61 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<title>AC4 已开票期次禁止合并</title><style>body{font-family:Segoe UI,Microsoft YaHei,sans-serif;margin:0;padding:24px 32px;background:#f6f7f9;color:#1c2430}h1{font-size:22px;margin:0 0 4px}.meta{color:#5b6676;font-size:13px;margin-bottom:18px}section{background:#fff;border:1px solid #d9dee6;border-radius:8px;padding:16px 18px;margin-bottom:16px}h2{font-size:15px;margin:0 0 10px;color:#243447}.badge{display:inline-block;padding:2px 8px;border-radius:4px;font-size:12px;color:#fff;background:#2f6feb;margin-left:8px;vertical-align:middle}.badge.err{background:#c0392b}.badge.ok{background:#1e8e4f}pre{background:#0f172a;color:#d7e2f1;padding:12px;border-radius:6px;overflow:auto;font-size:12px;line-height:1.45;max-height:340px}ul{margin:8px 0 0 18px;padding:0;font-size:13px;line-height:1.7}code{font-size:12px}td,th{border:1px solid #d9dee6;padding:6px 10px;font-size:13px}table{border-collapse:collapse;width:100%}th{background:#eef2f7;text-align:left}</style></head><body>
+<h1>AC4 已开票期次禁止合并</h1>
+<div class="meta">applied 与 invoiced 两种状态各一次真实请求</div>
+<section>
+<h2>invoice_status = applied<span class="badge err">HTTP 409</span></h2>
+<pre>POST /api/crm/payment-plans/merge
+{
+  &quot;contract_id&quot;: &quot;3c69e38f-a678-4372-b5bb-92860c10f827&quot;,
+  &quot;installment_ids&quot;: [
+    &quot;41e27d3c-75b8-4b77-ad92-7f3b93a0cc2e&quot;,
+    &quot;a4c01907-0b63-47ff-bedd-57cc571b0950&quot;
+  ],
+  &quot;confirm&quot;: true
+}</pre>
+<pre>{
+  &quot;code&quot;: &quot;CRM_MERGE_INVOICED&quot;,
+  &quot;detail&quot;: &quot;所选期次已申请开票或已开票，不能合并&quot;,
+  &quot;context&quot;: {
+    &quot;installments&quot;: [
+      {
+        &quot;plan_id&quot;: &quot;a4c01907-0b63-47ff-bedd-57cc571b0950&quot;,
+        &quot;installment_no&quot;: 2,
+        &quot;invoice_status&quot;: &quot;applied&quot;
+      }
+    ]
+  }
+}</pre>
+<ul>
+<li>错误码 = CRM_MERGE_INVOICED；context 中列出的已开票期次号 = [2]</li>
+</ul>
+</section>
+<section>
+<h2>invoice_status = invoiced<span class="badge err">HTTP 409</span></h2>
+<pre>POST /api/crm/payment-plans/merge
+{
+  &quot;contract_id&quot;: &quot;2dd717fa-38fe-451c-bb50-2ef5ca2aa973&quot;,
+  &quot;installment_ids&quot;: [
+    &quot;29668d88-5916-4a42-a355-685962a1fac4&quot;,
+    &quot;065c090b-468f-40a8-97e5-f0927b55f86e&quot;
+  ],
+  &quot;confirm&quot;: true
+}</pre>
+<pre>{
+  &quot;code&quot;: &quot;CRM_MERGE_INVOICED&quot;,
+  &quot;detail&quot;: &quot;所选期次已申请开票或已开票，不能合并&quot;,
+  &quot;context&quot;: {
+    &quot;installments&quot;: [
+      {
+        &quot;plan_id&quot;: &quot;065c090b-468f-40a8-97e5-f0927b55f86e&quot;,
+        &quot;installment_no&quot;: 2,
+        &quot;invoice_status&quot;: &quot;invoiced&quot;
+      }
+    ]
+  }
+}</pre>
+<ul>
+<li>错误码 = CRM_MERGE_INVOICED；context 中列出的已开票期次号 = [2]</li>
+</ul>
+</section>
+</body></html>
