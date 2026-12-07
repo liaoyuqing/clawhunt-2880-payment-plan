@@ -1,17 +1,34 @@
-"""期次重编号：单条窗口更新一次落位，依赖可延迟的期次号约束。"""
+"""期次重编号：工单指定的 +1000 两段式，全程在调用方事务内。"""
 
 from __future__ import annotations
 
 import uuid
 from datetime import date
 
-from sqlalchemy import func, select, text, update
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.models import CrmPaymentPlan
 from app.services.payment_plan.rules import numbers_are_dense
 
-CONSTRAINT_NAME = "uq_crm_payment_plan_contract_no"
+# 第一段：未删除期次整体加 1000，只产生事务内临时号。
+SQL_SHIFT_TO_TEMP = (
+    "UPDATE crm_payment_plan "
+    "SET installment_no = installment_no + 1000 "
+    "WHERE contract_id = :contract_id AND deleted_at IS NULL"
+)
+
+# 第二段：按 (due_date, id) 的窗口序号写最终 1..n，一条语句覆盖全部行。
+SQL_ASSIGN_FINAL = (
+    "UPDATE crm_payment_plan AS plan "
+    "SET installment_no = ranked.new_no "
+    "FROM ("
+    "SELECT id, row_number() OVER (ORDER BY due_date, id) AS new_no "
+    "FROM crm_payment_plan "
+    "WHERE contract_id = :contract_id AND deleted_at IS NULL"
+    ") AS ranked "
+    "WHERE plan.id = ranked.id"
+)
 
 
 class RenumberInvariantError(RuntimeError):
@@ -28,43 +45,30 @@ def _live_where(contract_id: uuid.UUID) -> tuple:
 def renumber_installments(
     session: Session, contract_id: uuid.UUID
 ) -> list[tuple[uuid.UUID, int]]:
-    """把该合同全部未删除期次按 (due_date, id) 一次写成 1..n。
+    """按工单算法把该合同全部未删除期次重编号为 1..n。
 
-    期次号约束是 DEFERRABLE INITIALLY IMMEDIATE：本函数先在本事务内把它延迟到
-    提交前检查，再用一条 UPDATE ... FROM (row_number() ...) 同时改完所有行，
-    最后恢复 IMMEDIATE 让违反在事务内立刻暴露。全程没有 +1000 之类的中间号，
-    事务回滚后库内仍是原值。
+    第一步把现有号整体 +1000 写成临时值，第二步用 row_number() 写最终值。
+    两条语句都在调用方的事务里执行：临时号只在本事务内存在，提交前外部不可见；
+    任一步失败或进程崩溃，事务整体回滚，库内仍是调用前的原号。
+    软删除期次不参与两段更新，也不占用最终编号。
     """
-    where = _live_where(contract_id)
-    session.execute(text(f'SET CONSTRAINTS "{CONSTRAINT_NAME}" DEFERRED'))
-    ranked = (
-        select(
-            CrmPaymentPlan.id.label("plan_id"),
-            func.row_number()
-            .over(
-                order_by=(CrmPaymentPlan.due_date.asc(), CrmPaymentPlan.id.asc())
-            )
-            .label("new_no"),
-        )
-        .where(*where)
-        .subquery()
-    )
-    rows = session.execute(
-        update(CrmPaymentPlan)
-        .where(CrmPaymentPlan.id == ranked.c.plan_id)
-        .values(installment_no=ranked.c.new_no)
-        .execution_options(synchronize_session=False)
-        .returning(CrmPaymentPlan.id, CrmPaymentPlan.installment_no)
-    ).all()
-    session.execute(text(f'SET CONSTRAINTS "{CONSTRAINT_NAME}" IMMEDIATE'))
+    params = {"contract_id": contract_id}
+    session.execute(text(SQL_SHIFT_TO_TEMP), params)
+    session.execute(text(SQL_ASSIGN_FINAL), params)
     session.flush()
     session.expire_all()
-    numbers = list(session.scalars(select(CrmPaymentPlan.installment_no).where(*where)).all())
+
+    rows = session.execute(
+        select(CrmPaymentPlan.id, CrmPaymentPlan.installment_no)
+        .where(*_live_where(contract_id))
+        .order_by(CrmPaymentPlan.installment_no.asc())
+    ).all()
+    numbers = [number for _plan_id, number in rows]
     if not numbers_are_dense(numbers):
         raise RenumberInvariantError(
             f"重编号后号集合不是 1..{len(numbers)}：{sorted(numbers)}"
         )
-    return sorted(((plan_id, number) for plan_id, number in rows), key=lambda item: item[1])
+    return [(plan_id, number) for plan_id, number in rows]
 
 
 def current_numbers(session: Session, contract_id: uuid.UUID) -> dict[str, int]:

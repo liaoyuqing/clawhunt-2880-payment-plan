@@ -28,14 +28,14 @@ app/
     rules.py                      合并 / 拆分 / 编号的纯规则（不连库）
     merger.py                     合并：校验、流水改挂、软删除、重编号
     splitter.py                   拆分：校验、拆行、重编号
-    renumber.py                   单条窗口 UPDATE 重编号 + 不变量断言
+    renumber.py                   +1000 两段式重编号 + 不变量断言
     status.py                     回款状态派生（本地实现）
     errors.py                     领域错误 -> {code, detail, context}
   crm/permissions.py              权限依赖桩（对接 S2-IAM）
   crm/record_change.py            变更记录桩（对接 S2-CRM-010）
   models/crm.py                   合同 / 期次 / 到账流水
 alembic/versions/                 建表、可延迟排他约束、索引
-tests/                            31 个用例，真实 PostgreSQL 跑迁移
+tests/                            32 个用例，真实 PostgreSQL 跑迁移
 scripts/run_ac_evidence.py        逐条 AC 调用接口并生成 HTML 证据
 scripts/verify-ac-offline.py      不连库的确定性自测（AC1–AC4）
 scripts/pg-test.ps1               一条命令起库 + 迁移 + pytest
@@ -82,15 +82,14 @@ python -m alembic upgrade head
 迁移创建 `crm_contract`、`crm_payment_plan`、`crm_payment_receipt` 三张表，统一带
 `id / org_id / site_id / created_at / created_by / updated_at / deleted_at` 列，并建立：
 
-- `uq_crm_payment_plan_contract_no`：`EXCLUDE USING btree (contract_id WITH =, installment_no WITH =)
-  WHERE (deleted_at IS NULL) DEFERRABLE INITIALLY IMMEDIATE`。它同时表达「同一合同内未删除期次号唯一」
-  与「约束可延迟到事务末尾」，后者是原子重编号的前提；
+- `uq_crm_payment_plan_contract_no`：`UNIQUE INDEX (contract_id, installment_no)
+  WHERE deleted_at IS NULL`。部分唯一索引只约束未删除行，同一合同内未删除期次号唯一；
 - `ck_crm_payment_plan_paid_not_above_due`：实收不得超过应收；
 - `ix_crm_payment_plan_contract_due`：按合同的到期日索引，供检查与重编号扫描。
 
-> 为什么不是部分唯一索引：PostgreSQL 的 `CREATE UNIQUE INDEX ... WHERE ...` 不支持 `DEFERRABLE`，
-> 而 `UNIQUE` 约束无法只约束未删除行。btree 等值排他约束（`EXCLUDE`）是唯一能同时满足
-> 「部分行」「可延迟」两个条件的原语；等价语义由迁移测试逐项断言。
+> 为什么不能延迟校验：PostgreSQL 的部分唯一索引不支持 `DEFERRABLE`，重编号不能依赖
+> 「提交前才检查唯一性」。实现按工单指定的算法，在事务内先把号整体 +1000 变成临时值，
+> 再写最终值，两条 UPDATE 之间不会与任何已存在的号冲突。
 
 ## 启动
 
@@ -216,19 +215,21 @@ Content-Type: application/json
 
 错误响应统一为 `{"code": ..., "detail": ..., "context": {...}}`，`context` 始终存在。
 
-## 重编号：一条窗口 UPDATE，事务内原子落位
+## 重编号：+1000 临时号两段式，事务内原子落位
 
 合并与拆分会在同一事务里改动多期到期日，因此重编号不能逐行改号：任何中间状态都可能撞上
-「同合同未删除期次号唯一」。实现分三步，都在调用方的事务内：
+「同合同未删除期次号唯一」，而部分唯一索引又不支持延迟校验。实现按工单算法分两段，
+都在调用方 `with session.begin()` 的同一个事务里：
 
-1. `SET CONSTRAINTS "uq_crm_payment_plan_contract_no" DEFERRED`，把唯一性检查推迟到提交前；
-2. 单条 `UPDATE crm_payment_plan ... FROM (SELECT id, row_number() OVER (ORDER BY due_date, id) ...)`
-   一次性把全部未删除期次写成 1..n，不产生 1001、1002 之类的临时号；
-3. `SET CONSTRAINTS ... IMMEDIATE` 立即校验，随后 `expire_all` 重读号集合，断言其为 `1..n`，
-   否则抛 `RenumberInvariantError` 让整个事务回滚。
+1. `UPDATE crm_payment_plan SET installment_no = installment_no + 1000 WHERE contract_id = :contract_id
+   AND deleted_at IS NULL`，把全部未删除期次写成临时号；
+2. 单条 `UPDATE ... FROM (SELECT id, row_number() OVER (ORDER BY due_date, id) ...)` 写最终 1..n；
+3. `expire_all` 后重读号集合，断言恰为 `1..n`，否则抛 `RenumberInvariantError` 让整个事务回滚。
 
-由此不存在「已提交的中间态」：要么事务提交后是全套新号，要么回滚后是原号。软删除期次不参与
-重编号，也不占用最终编号。相应回归用例在事务内故意抛错，断言回滚后原号不变且最大号 < 1000。
+临时号 1000+ 只在事务内存在，提交前外部会话不可见；任一步失败或进程崩溃，事务整体回滚，
+库内仍是原号，不会留下半套编号。提交后只可能是完整的 1..n。软删除期次不参与两段更新，
+也不占用最终编号。回归用例覆盖两条路径：事务内重编号后故意抛错，回滚后原号不变且最大号
+< 1000；正常提交后用新 session 断言号集合恰为 `1..n` 且无 1000+ 残留。
 
 ## 外部依赖桩与对接点
 
@@ -275,15 +276,15 @@ python -m pytest -q
 ```
 
 每个用例在空库中创建 `t_crmpay_*` 临时 schema，跑真实 Alembic 迁移，结束后 `DROP SCHEMA ... CASCADE`，
-用例之间互不干扰，可重复执行。实测：`31 passed, 1 warning in 130.44s`。覆盖：
+用例之间互不干扰，可重复执行。实测：`32 passed, 1 warning in 8.77s`。覆盖：
 
 - 四类异常各一份样例的识别结果与 `installment_ids` 口径；软删除期次不参与检查；
 - 合并第 2、3 期：号连续、金额合计不变、流水改挂、被合并行软删除、默认 / 显式到期日；
 - 已开票（`applied` 与 `invoiced`）合并 409 且数据不变；未确认、非连续、重复合并、流水不一致 409 回滚；
 - 90000 分拆成 30000 + 50000 返回 422（`diff_fen = -10000`），拆成 30000 + 60000 成功；拆分准入、部分数量；
 - 60 期合同重编号与幂等、软删除期次不占号、重复号被约束拦下；
-- 重编号在事务内抛错回滚后仍是原号，绝不出现 > 1000 的临时号；
-- 变更记录动作与状态派生；迁移产物：可延迟排他约束定义、三表统一列、`alembic_version` 版本号。
+- 重编号在事务内抛错回滚后仍是原号；正常提交后恰为 1..n，两条路径都不留 1000+ 临时号；
+- 变更记录动作与状态派生；迁移产物：部分唯一索引定义、三表统一列、`alembic_version` 版本号。
 
 静态检查（实测均退出码 0）：
 

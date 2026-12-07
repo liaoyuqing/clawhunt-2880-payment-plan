@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.models import CrmPaymentPlan
@@ -96,3 +97,26 @@ def test_renumber_is_atomic_and_rolls_back_without_temporary_numbers(db):
         after = current_numbers(fresh, contract_id)
         assert after == original, "回滚后应保持原期次号"
         assert max(after.values()) < 1000, "不应残留临时号"
+
+
+def test_renumber_commit_leaves_only_final_numbers(db):
+    """正常提交后号集合恰为 1..n，1000+ 的临时号不落库。"""
+    with db.session() as session:
+        contract = make_contract(session, amount_fen=3_000_000)
+        contract_id = contract.id
+        make_plan(session, contract, installment_no=4, due_date=date(2026, 3, 5), amount_due_fen=1_000_000)
+        make_plan(session, contract, installment_no=5, due_date=date(2026, 1, 5), amount_due_fen=1_000_000)
+        make_plan(session, contract, installment_no=6, due_date=date(2026, 2, 5), amount_due_fen=1_000_000)
+        renumber_installments(session, contract_id)
+
+    with db.session() as fresh:
+        numbers = sorted(
+            fresh.scalars(
+                select(CrmPaymentPlan.installment_no).where(
+                    CrmPaymentPlan.contract_id == contract_id,
+                    CrmPaymentPlan.deleted_at.is_(None),
+                )
+            ).all()
+        )
+        assert numbers == [1, 2, 3]
+        assert max(numbers) < 1000

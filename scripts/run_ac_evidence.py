@@ -22,10 +22,11 @@ sys.path.insert(0, str(ROOT))
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import NullPool
+from sqlalchemy.schema import CreateSchema, DropSchema
 
 from app.models import CrmPaymentPlan, CrmPaymentReceipt
 from tests.factories import auth_headers, make_contract, make_plan, make_receipt
@@ -127,7 +128,7 @@ def main() -> int:
     summary: list[str] = []
     try:
         with admin.begin() as connection:
-            connection.execute(text(f'CREATE SCHEMA "{schema}"'))
+            connection.execute(CreateSchema(schema))
         _migrate(database_url, schema)
         engine = create_engine(
             database_url,
@@ -365,7 +366,7 @@ def main() -> int:
         if engine is not None:
             engine.dispose()
         with admin.begin() as connection:
-            connection.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
+            connection.execute(DropSchema(schema, cascade=True, if_exists=True))
         admin.dispose()
 
     header = "AC | 状态项 | 期望值 | 实测值 | 证据文件"

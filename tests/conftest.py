@@ -15,9 +15,10 @@ from pathlib import Path
 import pytest
 from alembic.config import Config
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import NullPool
+from sqlalchemy.schema import CreateSchema, DropSchema
 
 from alembic import command
 
@@ -70,7 +71,7 @@ def db(database_url: str) -> Iterator[Db]:
     admin = create_engine(database_url, poolclass=NullPool)
     engine: Engine | None = None
     with admin.begin() as connection:
-        connection.execute(text(f'CREATE SCHEMA "{schema}"'))
+            connection.execute(CreateSchema(schema))
     try:
         _run_migrations(database_url, schema)
         engine = create_engine(
@@ -84,7 +85,7 @@ def db(database_url: str) -> Iterator[Db]:
         if engine is not None:
             engine.dispose()
         with admin.begin() as connection:
-            connection.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
+            connection.execute(DropSchema(schema, cascade=True, if_exists=True))
         admin.dispose()
 
 
